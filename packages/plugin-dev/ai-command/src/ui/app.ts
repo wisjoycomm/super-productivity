@@ -7,7 +7,7 @@ import { applyRows } from '../core/apply';
 import { canAddToToday } from '../core/day';
 import { ask, type AskResult } from '../core/ask';
 import { canApplyWithoutReview } from '../core/auto-apply';
-import { errorMessage } from '../core/claude';
+import { errorMessage, getProvider, type ProviderId } from '../core/providers';
 import { buildContext } from '../core/context';
 import type { Settings } from '../core/settings';
 import type { AppliedRow, TaskLike } from '../core/types';
@@ -16,7 +16,7 @@ import {
   getHostState,
   host,
   readSnapshot,
-  requestFn,
+  requestForProvider,
   sendToBackground,
   writeApi,
   type HostState,
@@ -157,10 +157,18 @@ const runAsk = async (
 ): Promise<void> => {
   const hostState = await getHostState();
   state.host = hostState;
-  const apiKey = await getApiKey();
-  if (!apiKey) return setView({ kind: 'setup', isFirstRun: true });
+  const provider = hostState.settings.provider;
+  const cfg = getProvider(provider);
+  const apiKey = (await getApiKey(provider)) ?? '';
+  if (cfg.requiresApiKey && !apiKey) return setView({ kind: 'setup', isFirstRun: true });
   const snapshot = await readSnapshot(selection, hostState.currentTaskId);
-  const deps = { request: requestFn, apiKey, model: hostState.settings.model };
+  const deps = {
+    request: requestForProvider(provider),
+    provider,
+    apiKey,
+    model: hostState.settings.model,
+    baseUrl: hostState.settings.baseUrl,
+  };
   const result = await ask(deps, snapshot, text);
   if (token !== state.token) return; // cancelled or superseded
   const { proposal } = result;
@@ -308,7 +316,8 @@ const renderBody = (): void => {
 };
 
 const saveSetup = async (apiKey: string, settings: Settings): Promise<void> => {
-  if (apiKey) await sendToBackground({ type: 'setApiKey', apiKey });
+  if (apiKey)
+    await sendToBackground({ type: 'setApiKey', provider: settings.provider, apiKey });
   await sendToBackground({ type: 'saveSettings', settings });
   state.host = await getHostState();
   setView({ kind: 'idle' });
@@ -317,10 +326,9 @@ const saveSetup = async (apiKey: string, settings: Settings): Promise<void> => {
 
 const setupActions = {
   save: saveSetup,
-  clearKey: async (): Promise<void> => {
-    await sendToBackground({ type: 'clearApiKey' });
+  clearKey: async (provider: ProviderId): Promise<void> => {
+    await sendToBackground({ type: 'clearApiKey', provider });
     state.host = await getHostState();
-    setView({ kind: 'setup', isFirstRun: true });
   },
   preview: async (): Promise<string> => {
     const snapshot = await readSnapshot(
@@ -347,10 +355,10 @@ function render(): void {
   // Without host state the settings form has nothing to show.
   $('settings-btn').hidden = view.kind === 'setup' || !state.host;
   if (view.kind === 'setup' && state.host) {
-    const { hasApiKey, settings } = state.host;
+    const { apiKeyStatus, settings } = state.host;
     return renderSetup(
       body,
-      { hasApiKey, settings, isFirstRun: view.isFirstRun },
+      { apiKeyStatus, settings, isFirstRun: view.isFirstRun },
       setupActions,
     );
   }
@@ -414,7 +422,9 @@ const boot = async (): Promise<void> => {
   });
   input.addEventListener('input', () => savePanel({ text: input.value }));
   state.host = await getHostState();
-  const isReady = state.host.hasApiKey && state.host.settings.isNoticeAccepted;
+  const cfg = getProvider(state.host.settings.provider);
+  const isReady =
+    (!cfg.requiresApiKey || state.host.hasApiKey) && state.host.settings.isNoticeAccepted;
   const restored = isReady
     ? await keptView().catch((err: unknown): View => {
         // Restoring is a convenience: without it the panel still works.

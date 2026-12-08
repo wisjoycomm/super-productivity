@@ -4,12 +4,17 @@
 // from the manifest's `sidePanel`.
 
 import { PluginHooks, type PluginAPI } from '@super-productivity/plugin-api';
+import {
+  isProviderId,
+  PROVIDERS,
+  secretKeyForProvider,
+  type ProviderId,
+} from './core/providers';
 import { parseSettings, type Settings } from './core/settings';
 
 declare const PluginAPI: PluginAPI;
 
 const PLUGIN_ID = 'ai-command';
-const API_KEY_SECRET = 'anthropicApiKey';
 // Secrets are per device and never synced: "Apply without review" on one
 // device must not turn it on for another (§ 8.1).
 const SETTINGS_SECRET = 'settings';
@@ -29,28 +34,59 @@ const saveSettings = async (patch: Partial<Settings>): Promise<Settings> => {
   return next;
 };
 
-type Message = { type?: string; apiKey?: unknown; settings?: unknown; panel?: unknown };
+const resolveProvider = async (raw: unknown): Promise<ProviderId> =>
+  isProviderId(raw) ? raw : (await readSettings()).provider;
+
+const readApiKeyStatus = async (): Promise<Record<ProviderId, boolean>> => {
+  const entries = await Promise.all(
+    PROVIDERS.map(async (p) => [
+      p.id,
+      !!(await PluginAPI.getSecret(secretKeyForProvider(p.id))),
+    ]),
+  );
+  return Object.fromEntries(entries) as Record<ProviderId, boolean>;
+};
+
+type Message = {
+  type?: string;
+  provider?: unknown;
+  apiKey?: unknown;
+  settings?: unknown;
+  panel?: unknown;
+};
 
 // What the panel showed, so closing and reopening it brings it back. Memory
 // only: it holds task titles and is gone on app restart.
 let panel: Record<string, unknown> = {};
 
 const HANDLERS: Record<string, (msg: Message) => Promise<unknown>> = {
-  getState: async () => ({
-    hasApiKey: !!(await PluginAPI.getSecret(API_KEY_SECRET)),
-    settings: await readSettings(),
-    currentTaskId,
-  }),
+  getState: async () => {
+    const [settings, apiKeyStatus] = await Promise.all([
+      readSettings(),
+      readApiKeyStatus(),
+    ]);
+    return {
+      hasApiKey: apiKeyStatus[settings.provider],
+      apiKeyStatus,
+      settings,
+      currentTaskId,
+    };
+  },
   // The key goes to the panel only to make the call; it is never rendered.
-  getApiKey: async () => ({ apiKey: await PluginAPI.getSecret(API_KEY_SECRET) }),
+  getApiKey: async (msg) => {
+    const provider = await resolveProvider(msg.provider);
+    return { apiKey: await PluginAPI.getSecret(secretKeyForProvider(provider)) };
+  },
   setApiKey: async (msg) => {
     const apiKey = typeof msg.apiKey === 'string' ? msg.apiKey.trim() : '';
     if (!apiKey) throw new Error('The API key is empty.');
-    await PluginAPI.setSecret(API_KEY_SECRET, apiKey);
+    const provider = await resolveProvider(msg.provider);
+    await PluginAPI.setSecret(secretKeyForProvider(provider), apiKey);
     return { ok: true };
   },
-  clearApiKey: async () => {
-    await PluginAPI.deleteSecret(API_KEY_SECRET);
+  clearApiKey: async (msg) => {
+    const provider = await resolveProvider(msg.provider);
+    await PluginAPI.deleteSecret(secretKeyForProvider(provider));
     return { ok: true };
   },
   saveSettings: async (msg) => saveSettings((msg.settings || {}) as Partial<Settings>),

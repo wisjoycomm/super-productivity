@@ -2,7 +2,12 @@
 
 import type { PluginAPI } from '@super-productivity/plugin-api';
 import type { WriteApi } from '../core/apply';
-import type { RequestFn } from '../core/claude';
+import {
+  getProvider,
+  TIMEOUT_MS,
+  type ProviderId,
+  type RequestFn,
+} from '../core/providers';
 import type { Settings } from '../core/settings';
 import type { Named, Snapshot, TaskLike } from '../core/types';
 
@@ -38,6 +43,7 @@ export const sendToBackground = (message: unknown): Promise<unknown> =>
 
 export interface HostState {
   hasApiKey: boolean;
+  apiKeyStatus: Record<ProviderId, boolean>;
   settings: Settings;
   currentTaskId: string | null;
 }
@@ -45,8 +51,9 @@ export interface HostState {
 export const getHostState = (): Promise<HostState> =>
   sendToBackground({ type: 'getState' }) as Promise<HostState>;
 
-export const getApiKey = async (): Promise<string | null> =>
-  ((await sendToBackground({ type: 'getApiKey' })) as { apiKey: string | null }).apiKey;
+export const getApiKey = async (provider?: ProviderId): Promise<string | null> =>
+  ((await sendToBackground({ type: 'getApiKey', provider })) as { apiKey: string | null })
+    .apiKey;
 
 const named = (list: { id: string; title: string }[]): Named[] =>
   list.map(({ id, title }) => ({ id, title }));
@@ -76,6 +83,22 @@ export const readSnapshot = async (
 };
 
 export const requestFn: RequestFn = (url, options) => PluginAPI.request(url, options);
+
+export const fetchRequestFn: RequestFn = async (url, options) => {
+  const res = await fetch(url, {
+    method: String(options.method || 'POST'),
+    headers: options.headers as Record<string, string>,
+    body: JSON.stringify(options.body),
+    signal: AbortSignal.timeout(Number(options.timeout) || TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`status ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  return res.json();
+};
+
+export const requestForProvider = (provider: ProviderId): RequestFn =>
+  getProvider(provider).useHostRequest ? requestFn : fetchRequestFn;
 
 export const writeApi: WriteApi = {
   getTasks: async () => (await PluginAPI.getTasks()) as unknown as TaskLike[],

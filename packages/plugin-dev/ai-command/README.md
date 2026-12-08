@@ -2,10 +2,23 @@
 
 An optional Super Productivity plugin: type or dictate a request ("call the
 plumber tomorrow", "move these to Friday", "plan my day", "what's overdue?")
-and Claude proposes changes to your tasks. You review and apply them, or turn
-on "Apply without review" for small, clearly named changes.
+and an AI model proposes changes to your tasks. You review and apply them, or
+turn on "Apply without review" for small, clearly named changes.
 
 Design and rules: [`docs/plans/2026-10-31-ai-plan-today.md`](../../../docs/plans/2026-10-31-ai-plan-today.md).
+
+## Supported providers
+
+- **Anthropic (Claude)** (`api.anthropic.com`)
+- **OpenAI** (`api.openai.com`)
+- **Google Gemini** (`generativelanguage.googleapis.com`)
+- **OpenRouter** (`openrouter.ai`)
+- **Groq** (`api.groq.com`)
+- **DeepSeek** (`api.deepseek.com`)
+- **Custom (OpenAI-compatible / Ollama)** (any `http://` or `https://` `/chat/completions` base URL)
+
+API keys are stored per provider in device-local secret storage and are never
+synced across devices.
 
 ## What it sends
 
@@ -14,15 +27,15 @@ project and tag names, and the tasks relevant to the request under short
 aliases: title, done state, estimate, time spent, day, deadline, priority,
 project, tags, parent, and whether it repeats or has a time or reminder. Never notes,
 attachments or task ids. The settings screen shows the exact JSON. Requests go
-from this device straight to `api.anthropic.com` with your own API key; the key
-and settings stay on this device and are never synced.
+straight from this device to the provider you chose; your API keys and settings
+stay on this device and are never synced.
 
 ## Layout
 
 - `src/core/`: pure logic shared by the panel and the eval (context, prompt,
-  validation, auto-apply rules, apply, descriptions). Unit-tested.
+  providers, validation, auto-apply rules, apply, descriptions). Unit-tested.
 - `src/ui/`: the side panel (iframe). `app.ts` is the view state machine.
-- `src/plugin.ts`: runs in the app; holds the key and settings, registers the
+- `src/plugin.ts`: runs in the app; holds the keys and settings, registers the
   shortcut and tracks the current task.
 - `src/eval/`, `eval/cases.json`: the Phase 0 eval.
 
@@ -32,8 +45,10 @@ and settings stay on this device and are never synced.
 npm run build      # dist/: manifest.json, plugin.js, index.html (inlined), icon.svg
 npm test           # core specs (node --test)
 npm run typecheck
-ANTHROPIC_API_KEY=... npm run eval                                  # default model
-ANTHROPIC_API_KEY=... EVAL_MODELS=claude-haiku-5-5,claude-sonnet-5-5 npm run eval
+ANTHROPIC_API_KEY=... npm run eval                                  # default provider/model
+EVAL_PROVIDER=openai OPENAI_API_KEY=... EVAL_MODELS=gpt-5.4-mini npm run eval
+EVAL_PROVIDER=gemini GEMINI_API_KEY=... EVAL_MODELS=gemini-2.5-flash npm run eval
+EVAL_PROVIDER=custom EVAL_BASE_URL=http://localhost:11434/v1 EVAL_MODELS=qwen2.5:14b npm run eval
 ```
 
 The eval makes real, billed requests: about 17 per model, plus one retry per

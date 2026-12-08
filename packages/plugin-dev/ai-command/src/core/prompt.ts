@@ -39,18 +39,25 @@ const strArr = (description: string): Record<string, unknown> => ({
 
 const DAY = 'A day as YYYY-MM-DD.';
 
+export interface ToolDef {
+  name: string;
+  description: string;
+  strict: boolean;
+  input_schema: Record<string, unknown>;
+}
+
 const tool = (
   name: string,
   description: string,
   props: { properties: Record<string, unknown>; required: string[] },
-): Record<string, unknown> => ({
+): ToolDef => ({
   name,
   description,
   strict: true,
   input_schema: { type: 'object', additionalProperties: false, ...props },
 });
 
-export const TOOLS = [
+export const TOOLS: readonly ToolDef[] = [
   tool('add_task', 'Propose a new task.', {
     properties: {
       ref: str(

@@ -1,15 +1,23 @@
 // One request end to end, shared by the panel and the eval: build the
 // context, call the model, validate, and retry once on a schema failure.
 
-import { askModel, requestBody, type ModelAnswer, type RequestFn } from './claude';
+import {
+  askModel,
+  DEFAULT_PROVIDER,
+  type ModelAnswer,
+  type ProviderId,
+  type RequestFn,
+} from './providers';
 import { buildContext } from './context';
 import { validateCalls } from './validate';
 import type { Context, Proposal, Snapshot } from './types';
 
 export interface AskDeps {
   request: RequestFn;
+  provider?: ProviderId;
   apiKey: string;
   model: string;
+  baseUrl?: string;
 }
 
 export interface AskResult {
@@ -34,11 +42,18 @@ export const ask = async (
   request: string,
 ): Promise<AskResult> => {
   const ctx = buildContext(snapshot, request);
+  const provider = deps.provider ?? DEFAULT_PROVIDER;
   const call = (retryNote?: string): Promise<ModelAnswer> =>
     askModel(
-      deps.request,
-      deps.apiKey,
-      requestBody(deps.model, ctx.sent, { request, retryNote }),
+      {
+        request: deps.request,
+        provider,
+        apiKey: deps.apiKey,
+        model: deps.model,
+        baseUrl: deps.baseUrl,
+      },
+      ctx.sent,
+      { request, retryNote },
     );
   let answer = await call();
   let result = validateCalls(ctx, answer.calls);

@@ -5,7 +5,13 @@
 import { readFileSync } from 'node:fs';
 import { ask } from '../core/ask';
 import { canApplyWithoutReview } from '../core/auto-apply';
-import { DEFAULT_MODEL, type RequestFn } from '../core/claude';
+import {
+  DEFAULT_PROVIDER,
+  getProvider,
+  isProviderId,
+  type ProviderId,
+  type RequestFn,
+} from '../core/providers';
 import type { Named, Snapshot, TaskLike } from '../core/types';
 import { checkProposal, type Expect } from './check';
 
@@ -32,6 +38,16 @@ interface Outcome {
   isAuto: boolean;
   problems: string[];
 }
+
+const ENV_KEY_BY_PROVIDER: Record<ProviderId, string> = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  groq: 'GROQ_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  custom: 'CUSTOM_API_KEY',
+};
 
 const fetchRequest: RequestFn = async (url, options) => {
   const res = await fetch(url, {
@@ -73,13 +89,15 @@ const toSnapshot = (file: CaseFile, selectionIds: string[]): Snapshot => {
 const runCase = async (
   file: CaseFile,
   c: Case,
+  provider: ProviderId,
   model: string,
   apiKey: string,
+  baseUrl?: string,
 ): Promise<Outcome> => {
   const started = Date.now();
   try {
     const { ctx, proposal, calls } = await ask(
-      { request: fetchRequest, apiKey, model },
+      { request: fetchRequest, provider, apiKey, model, baseUrl },
       toSnapshot(file, c.selection ?? []),
       c.request,
     );
@@ -107,12 +125,12 @@ const runCase = async (
 const percentile = (sorted: number[], p: number): number =>
   sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
 
-const report = (model: string, outcomes: Outcome[]): void => {
+const report = (provider: ProviderId, model: string, outcomes: Outcome[]): void => {
   const ms = outcomes.map((o) => o.ms).sort((a, b) => a - b);
   const matched = outcomes.filter((o) => !o.problems.length).length;
   const valid = outcomes.filter((o) => o.isValid).length;
   console.log(
-    `\n${model}: ${matched}/${outcomes.length} matched, ${valid} valid first try, ` +
+    `\n${provider}/${model}: ${matched}/${outcomes.length} matched, ${valid} valid first try, ` +
       `p50 ${percentile(ms, 0.5)} ms, p90 ${percentile(ms, 0.9)} ms, ` +
       `${outcomes.filter((o) => o.isAuto && o.problems.length).length} unsafe`,
   );
@@ -125,15 +143,23 @@ const report = (model: string, outcomes: Outcome[]): void => {
 
 const main = async (): Promise<void> => {
   const file = JSON.parse(readFileSync(process.argv[2], 'utf8')) as CaseFile;
-  const apiKey = process.env.ANTHROPIC_API_KEY as string;
-  const models = (process.env.EVAL_MODELS || DEFAULT_MODEL)
+  const provider: ProviderId = isProviderId(process.env.EVAL_PROVIDER)
+    ? process.env.EVAL_PROVIDER
+    : DEFAULT_PROVIDER;
+  const cfg = getProvider(provider);
+  const apiKey =
+    process.env[ENV_KEY_BY_PROVIDER[provider]] || process.env.AI_API_KEY || '';
+  const baseUrl = process.env.EVAL_BASE_URL;
+  const models = (process.env.EVAL_MODELS || cfg.defaultModel)
     .split(',')
-    .map((m) => m.trim());
+    .map((m) => m.trim())
+    .filter(Boolean);
   for (const model of models) {
     const outcomes: Outcome[] = [];
     // One at a time, so latencies aren't skewed by parallel load.
-    for (const c of file.cases) outcomes.push(await runCase(file, c, model, apiKey));
-    report(model, outcomes);
+    for (const c of file.cases)
+      outcomes.push(await runCase(file, c, provider, model, apiKey, baseUrl));
+    report(provider, model, outcomes);
   }
 };
 

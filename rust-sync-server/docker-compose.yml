@@ -1,0 +1,21 @@
+services:
+  sp-sync:
+    build: .
+    container_name: sp-sync-server
+    restart: unless-stopped
+    ports:
+      - '8080:8080'
+    environment:
+      SP_SYNC_BIND: '0.0.0.0:8080'
+      SP_SYNC_DATA_DIR: '/data'
+      # Uncomment to host your custom Android PWA at / (with WebDAV sync at /dav):
+      # SP_SYNC_PWA_DIR: "/pwa"
+      SP_SYNC_USER: 'admin'
+      # Change this before exposing publicly:
+      SP_SYNC_PASSWORD: 'change-me-strong-password'
+      SP_SYNC_CORS_ORIGIN: '*'
+    volumes:
+      - ./data:/data
+      # Mount ../dist/pwa here if serving the custom Android PWA:
+      # - ../dist/pwa:/pwa:ro
+    # Put Caddy or Nginx with HTTPS in front when installing the PWA & syncing on Android over the internet.

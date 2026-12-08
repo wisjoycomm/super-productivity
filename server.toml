@@ -1,0 +1,7 @@
+# Super Productivity Rust WebDAV Sync Server Configuration
+bind = "0.0.0.0:8080"
+data_dir = "./data"
+username = "admin"
+# Set a strong password here or via the SP_SYNC_PASSWORD environment variable:
+password = ""
+cors_origin = "*"

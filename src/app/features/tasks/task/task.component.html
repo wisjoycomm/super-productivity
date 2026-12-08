@@ -91,7 +91,7 @@
             <div class="time">
               @if (t.timeSpent) {
                 <div class="time-val">
-                  <span>{{ t.timeSpent | msToString }}</span>
+                  <span>{{ t.timeSpent | msToString: isCurrent() }}</span>
                 </div>
                 <div class="separator">/</div>
               }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask } from './ask';
+import type { ProviderId } from './providers';
 import { snapshot } from './test-fixtures';
 
 const answers = (...list: unknown[][]) => {
@@ -48,4 +49,65 @@ test('plain text becomes the sentence; an empty answer is retried', async () => 
   const result = await ask(empty.deps, snapshot([]), 'x');
   assert.equal(result.calls, 2);
   assert.equal(result.proposal.say, 'Ok.');
+});
+
+test('ask works end-to-end with openai and gemini responses', async () => {
+  const openaiResult = await ask(
+    {
+      provider: 'openai' satisfies ProviderId,
+      apiKey: 'sk-oai',
+      model: 'gpt-5.4-mini',
+      request: async () => ({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              tool_calls: [
+                {
+                  type: 'function',
+                  function: {
+                    name: 'add_task',
+                    arguments: '{"ref":"n1","title":"Buy coffee"}',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    },
+    snapshot([]),
+    'add buy coffee',
+  );
+  assert.equal(openaiResult.calls, 1);
+  assert.equal(openaiResult.proposal.changes.length, 1);
+
+  const geminiResult = await ask(
+    {
+      provider: 'gemini' satisfies ProviderId,
+      apiKey: 'AIza-test',
+      model: 'gemini-2.5-flash',
+      request: async () => ({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  functionCall: {
+                    name: 'add_task',
+                    args: { ref: 'n1', title: 'Read book' },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    },
+    snapshot([]),
+    'add read book',
+  );
+  assert.equal(geminiResult.calls, 1);
+  assert.equal(geminiResult.proposal.changes.length, 1);
 });

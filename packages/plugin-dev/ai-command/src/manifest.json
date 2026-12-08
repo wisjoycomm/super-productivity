@@ -2,9 +2,9 @@
   "name": "AI Command",
   "id": "ai-command",
   "manifestVersion": 1,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minSupVersion": "19.3.1",
-  "description": "Type or dictate what you want: add tasks, change several at once, plan your day or ask what to focus on. Uses your own Anthropic API key; your request and the relevant tasks are sent to Anthropic (see the notice on first use).",
+  "description": "Type or dictate what you want: add tasks, change several at once, plan your day or ask what to focus on. Supports Anthropic, OpenAI, Google Gemini, OpenRouter, Groq, DeepSeek, or custom OpenAI-compatible/local endpoints using your own API key (see the notice on first use).",
   "author": "Super Productivity",
   "permissions": [
     "http",
@@ -23,7 +23,14 @@
     "dispatchAction",
     "showSnack"
   ],
-  "allowedHosts": ["api.anthropic.com"],
+  "allowedHosts": [
+    "api.anthropic.com",
+    "api.openai.com",
+    "generativelanguage.googleapis.com",
+    "openrouter.ai",
+    "api.groq.com",
+    "api.deepseek.com"
+  ],
   "dataSharing": [
     {
       "recipient": "Anthropic",
@@ -38,6 +45,76 @@
         "projectAndTagNames"
       ],
       "privacyPolicyUrl": "https://www.anthropic.com/legal/privacy"
+    },
+    {
+      "recipient": "OpenAI",
+      "hosts": ["api.openai.com"],
+      "data": [
+        "credentials",
+        "userText",
+        "taskTitles",
+        "taskSchedule",
+        "taskStatus",
+        "timeTracked",
+        "projectAndTagNames"
+      ],
+      "privacyPolicyUrl": "https://openai.com/policies/privacy-policy"
+    },
+    {
+      "recipient": "Google Gemini",
+      "hosts": ["generativelanguage.googleapis.com"],
+      "data": [
+        "credentials",
+        "userText",
+        "taskTitles",
+        "taskSchedule",
+        "taskStatus",
+        "timeTracked",
+        "projectAndTagNames"
+      ],
+      "privacyPolicyUrl": "https://ai.google.dev/gemini-api/terms"
+    },
+    {
+      "recipient": "OpenRouter",
+      "hosts": ["openrouter.ai"],
+      "data": [
+        "credentials",
+        "userText",
+        "taskTitles",
+        "taskSchedule",
+        "taskStatus",
+        "timeTracked",
+        "projectAndTagNames"
+      ],
+      "privacyPolicyUrl": "https://openrouter.ai/privacy"
+    },
+    {
+      "recipient": "Groq",
+      "hosts": ["api.groq.com"],
+      "data": [
+        "credentials",
+        "userText",
+        "taskTitles",
+        "taskSchedule",
+        "taskStatus",
+        "timeTracked",
+        "projectAndTagNames"
+      ],
+      "privacyPolicyUrl": "https://groq.com/privacy-policy/"
+    },
+    {
+      "recipient": "DeepSeek",
+      "hosts": ["api.deepseek.com"],
+      "data": [
+        "credentials",
+        "userText",
+        "taskTitles",
+        "taskSchedule",
+        "taskStatus",
+        "timeTracked",
+        "projectAndTagNames"
+      ],
+      "privacyPolicyUrl": "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html"
     }
   ],
   "hooks": ["dayChange", "currentTaskChange"],
