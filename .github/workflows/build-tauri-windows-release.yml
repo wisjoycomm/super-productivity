@@ -1,0 +1,180 @@
+name: Build & Release Tauri Windows Lite
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (blank defaults to lite-v<version> from tauri.conf.json)'
+        required: false
+        default: ''
+        type: string
+      create_release:
+        description: 'Create or update a GitHub Release with the built Windows assets'
+        required: false
+        default: true
+        type: boolean
+      draft:
+        description: 'Create as a Draft Release (recommended to avoid triggering upstream release workflows)'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows Rust App (Tauri Lite + Sync Server)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Cache Cargo dependencies and target artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+            rust-sync-server/target/
+          key: ${{ runner.os }}-cargo-lite-${{ hashFiles('src-tauri/Cargo.lock', 'rust-sync-server/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-lite-
+
+      - name: Verify Rust toolchain
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Install npm dependencies
+        shell: pwsh
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Super Productivity Lite (Angular + PWA + Tauri)
+        shell: pwsh
+        run: node tools/build-tauri-win.js
+
+      - name: Build Rust WebDAV Sync Server
+        shell: pwsh
+        env:
+          RUSTFLAGS: '-C target-feature=+crt-static'
+        run: cargo build --release --manifest-path rust-sync-server/Cargo.toml
+
+      - name: Package Windows release assets and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $PWD 'dist\win64-release'
+          if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+          New-Item -ItemType Directory -Path $outDir | Out-Null
+
+          Copy-Item 'src-tauri\target\release\super-productivity-lite.exe' (Join-Path $outDir 'super-productivity-lite.exe')
+          Copy-Item 'rust-sync-server\target\release\sp-sync-server.exe' (Join-Path $outDir 'sp-sync-server.exe')
+
+          Compress-Archive -Path (Join-Path $outDir 'super-productivity-lite.exe') `
+            -DestinationPath (Join-Path $outDir 'super-productivity-lite-win64.zip') -CompressionLevel Optimal
+          Compress-Archive -Path (Join-Path $outDir 'sp-sync-server.exe') `
+            -DestinationPath (Join-Path $outDir 'sp-sync-server-win64.zip') -CompressionLevel Optimal
+          Compress-Archive -Path 'dist\pwa\*' `
+            -DestinationPath (Join-Path $outDir 'super-productivity-pwa.zip') -CompressionLevel Optimal
+
+          $assetFiles = Get-ChildItem -Path $outDir -File | Sort-Object Name
+          $hashLines = foreach ($f in $assetFiles) {
+            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          $hashLines | Set-Content -Path (Join-Path $outDir 'SHA256SUMS.txt') -Encoding utf8NoBOM
+
+          Get-ChildItem -Path $outDir -File | Format-Table Name, Length -AutoSize
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: super-productivity-lite-win64
+          path: dist/win64-release/
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        if: ${{ inputs.create_release }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tauriConf = Get-Content 'src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json
+          $version = $tauriConf.version
+          $tag = if ([string]::IsNullOrWhiteSpace($env:INPUT_TAG)) { "lite-v$version" } else { $env:INPUT_TAG.Trim() }
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+
+          $outDir = Join-Path $PWD 'dist\win64-release'
+          $assets = @(
+            (Join-Path $outDir 'super-productivity-lite.exe'),
+            (Join-Path $outDir 'super-productivity-lite-win64.zip'),
+            (Join-Path $outDir 'sp-sync-server.exe'),
+            (Join-Path $outDir 'sp-sync-server-win64.zip'),
+            (Join-Path $outDir 'super-productivity-pwa.zip'),
+            (Join-Path $outDir 'SHA256SUMS.txt')
+          )
+
+          $checksums = (Get-Content (Join-Path $outDir 'SHA256SUMS.txt') -Raw).Trim()
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          @(
+            "Windows x86-64 build from commit ``$shortSha`` (``$env:GITHUB_REF_NAME``)."
+            ''
+            '### Assets'
+            '- **`super-productivity-lite.exe`** / **`super-productivity-lite-win64.zip`** — Tauri 2 + Rust desktop wrapper (Angular production bundle, `ai-command` plugin, `en`/`vi` locales, Sleep-to-Tray, floating overlay).'
+            '- **`sp-sync-server.exe`** / **`sp-sync-server-win64.zip`** — Standalone Rust WebDAV sync & PWA server.'
+            '- **`super-productivity-pwa.zip`** — Offline Android PWA bundle (`dist/pwa`).'
+            ''
+            '### SHA-256 Checksums'
+            '```'
+            $checksums
+            '```'
+          ) | Set-Content -Path $notesFile -Encoding utf8NoBOM
+
+          $releaseExists = $false
+          & gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            $releaseExists = $true
+          }
+
+          if ($releaseExists) {
+            Write-Host "Updating existing release $tag..."
+            & gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Creating release $tag (draft=$env:INPUT_DRAFT)..."
+            $cmdArgs = @(
+              'release', 'create', $tag,
+              '--repo', $env:GITHUB_REPOSITORY,
+              '--target', $env:GITHUB_SHA,
+              '--title', "Super Productivity Lite $tag (Windows x64)",
+              '--notes-file', $notesFile
+            )
+            if ($env:INPUT_DRAFT -eq 'true') {
+              $cmdArgs += '--draft'
+            }
+            $cmdArgs += $assets
+            & gh @cmdArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
